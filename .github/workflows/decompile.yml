@@ -1,0 +1,86 @@
+name: Decompile APK
+
+on:
+  push:
+    paths:
+      - "apk/**.apk"
+  workflow_dispatch:
+    inputs:
+      gdrive:
+        description: "Link/ID Google Drive (file hoặc thư mục, chia sẻ 'Anyone with the link')"
+        required: false
+        default: ""
+      apk_url:
+        description: "Link tải trực tiếp khác (không phải Google Drive)"
+        required: false
+        default: ""
+      commit_output:
+        description: "Commit kết quả vào nhánh decompiled"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  decompile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Tải APK từ Google Drive
+        if: ${{ github.event.inputs.gdrive != '' }}
+        env:
+          GDRIVE_SRC: ${{ github.event.inputs.gdrive }}
+        run: bash scripts/download-gdrive.sh "$GDRIVE_SRC" apk
+
+      - name: Tải APK từ link trực tiếp
+        if: ${{ github.event.inputs.apk_url != '' }}
+        env:
+          APK_URL: ${{ github.event.inputs.apk_url }}
+        run: curl -L --fail -o "apk/downloaded.apk" "$APK_URL"
+
+      - name: Cài jadx và apktool (bản mới nhất)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/setup-tools.sh
+
+      - name: Decompile
+        env:
+          JAVA_OPTS: "-Xmx5g"
+          JADX_OPTS: "-Xmx5g"
+        run: bash scripts/decompile.sh
+
+      - name: Nén kết quả
+        run: |
+          cd output
+          for d in */; do zip -qr "${d%/}.zip" "$d"; done
+          ls -lh
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: decompiled-projects
+          path: |
+            output/*.zip
+            output/*/REPORT.txt
+          retention-days: 14
+
+      - name: Commit kết quả vào nhánh decompiled
+        if: ${{ github.event.inputs.commit_output == 'true' }}
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git checkout --orphan decompiled
+          git rm -rf --cached . >/dev/null 2>&1 || true
+          find . -mindepth 1 -maxdepth 1 ! -name output ! -name .git -exec rm -rf {} +
+          rm -f output/*.zip
+          git add -A
+          git commit -m "Decompiled output"
+          git push -f origin decompiled

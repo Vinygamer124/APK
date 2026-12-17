@@ -1,0 +1,53 @@
+name: Join APK chunks
+
+on:
+  push:
+    paths:
+      - "chunks/**/manifest.json"
+  workflow_dispatch:
+    inputs:
+      folder:
+        description: "Tên thư mục trong chunks/ (bỏ trống = tất cả)"
+        required: false
+        default: ""
+      release:
+        description: "Tạo GitHub Release chứa APK đầy đủ"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  join:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ghép chunk và kiểm tra SHA-256
+        run: bash scripts/join-chunks.sh "${{ github.event.inputs.folder }}"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: joined-apk
+          path: dist/*
+          compression-level: 0
+          retention-days: 14
+
+      - name: Tạo Release (tải file đầy đủ)
+        if: ${{ github.event_name == 'push' || github.event.inputs.release == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for f in dist/*; do
+            base="$(basename "$f")"
+            sha8="$(sha256sum "$f" | cut -c1-8)"
+            safe="${base//[^A-Za-z0-9._-]/-}"
+            tag="apk-${safe}-${sha8}"
+            if gh release view "$tag" >/dev/null 2>&1; then
+              echo "Release $tag đã tồn tại, bỏ qua"; continue
+            fi
+            gh release create "$tag" "$f" --title "$base ($sha8)" \
+              --notes "Ghép từ chunks bằng workflow. SHA-256: $(sha256sum "$f" | cut -d' ' -f1)"
+          done

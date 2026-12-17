@@ -10,13 +10,12 @@ pip install -q --user gdown
 export PATH="$HOME/.local/bin:$PATH"
 
 if [[ "$SRC" == *"/folders/"* || "$SRC" == *"drive/folders"* ]]; then
-  gdown --folder --remaining-ok "$SRC" -O "$DEST/_folder"
+  gdown --folder "$SRC" -O "$DEST/_folder"
   find "$DEST/_folder" -type f -name '*.apk' -exec mv -f {} "$DEST/" \;
   rm -rf "$DEST/_folder"
-elif [[ "$SRC" == http* ]]; then
-  gdown --fuzzy "$SRC" -O "$DEST/"
 else
-  gdown "https://drive.google.com/uc?id=$SRC" -O "$DEST/"
+  # gdown bản mới tự nhận cả link đầy đủ lẫn ID
+  gdown "$SRC" -O "$DEST/"
 fi
 
 # gdown giữ tên gốc; nếu file không có đuôi .apk thì thêm vào
